@@ -1,3 +1,4 @@
+
 package com.kingshare.app
 
 import android.graphics.Color
@@ -5,6 +6,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -15,7 +17,6 @@ class MainActivity : AppCompatActivity() {
 
     private val blue = Color.parseColor("#2878D0")
     private val backgroundColor = Color.parseColor("#F4F9FF")
-    private val buttonBg = Color.WHITE
     private val textColor = Color.parseColor("#183B60")
 
     private fun dp(v: Int): Int =
@@ -27,13 +28,16 @@ class MainActivity : AppCompatActivity() {
         window.statusBarColor = backgroundColor
         window.navigationBarColor = backgroundColor
         window.decorView.systemUiVisibility =
-            android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
-            android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+            View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.gravity = Gravity.CENTER_HORIZONTAL
-        root.setBackgroundColor(backgroundColor)
+
+        // خلفية King Share ذات الأيقونات الـ11
+        root.setBackgroundResource(R.drawable.bg_home_pattern)
+
         root.setPadding(dp(24), dp(72), dp(24), dp(24))
 
         val title = TextView(this)
@@ -65,34 +69,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun makeButton(label: String, filled: Boolean): TextView {
-        val b = TextView(this)
-        b.text = label
-        b.textSize = 22f
-        b.typeface = Typeface.DEFAULT_BOLD
-        b.gravity = Gravity.CENTER
+        val button = TextView(this)
+        button.text = label
+        button.textSize = 22f
+        button.typeface = Typeface.DEFAULT_BOLD
+        button.gravity = Gravity.CENTER
 
         val bg = GradientDrawable()
         bg.cornerRadius = dp(22).toFloat()
 
         if (filled) {
             bg.setColor(blue)
-            b.setTextColor(Color.WHITE)
+            button.setTextColor(Color.WHITE)
         } else {
-            bg.setColor(buttonBg)
+            bg.setColor(Color.WHITE)
             bg.setStroke(dp(2), blue)
-            b.setTextColor(blue)
+            button.setTextColor(blue)
         }
 
-        b.background = bg
+        button.background = bg
 
         val params = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             dp(88)
         )
         params.topMargin = dp(20)
-        b.layoutParams = params
+        button.layoutParams = params
 
-        b.setOnClickListener {
+        button.setOnClickListener {
             Toast.makeText(
                 this,
                 getString(R.string.coming_soon),
@@ -100,6 +104,6 @@ class MainActivity : AppCompatActivity() {
             ).show()
         }
 
-        return b
+        return button
     }
 }
