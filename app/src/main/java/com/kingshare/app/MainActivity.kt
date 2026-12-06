@@ -13,44 +13,50 @@ import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
 
-    private val gold = Color.parseColor("#D4AF37")
-    private val darkBg = Color.parseColor("#14110A")
-    private val cardBg = Color.parseColor("#2A2412")
+    private val blue = Color.parseColor("#2878D0")
+    private val backgroundColor = Color.parseColor("#F4F9FF")
+    private val buttonBg = Color.WHITE
+    private val textColor = Color.parseColor("#183B60")
 
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    private fun dp(v: Int): Int =
+        (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = darkBg
-        window.navigationBarColor = darkBg
+
+        window.statusBarColor = backgroundColor
+        window.navigationBarColor = backgroundColor
+        window.decorView.systemUiVisibility =
+            android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+            android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.gravity = Gravity.CENTER_HORIZONTAL
-        root.setBackgroundColor(darkBg)
+        root.setBackgroundColor(backgroundColor)
         root.setPadding(dp(24), dp(72), dp(24), dp(24))
 
         val title = TextView(this)
         title.text = getString(R.string.app_name)
-        title.textSize = 40f
+        title.textSize = 38f
         title.typeface = Typeface.DEFAULT_BOLD
-        title.setTextColor(gold)
+        title.setTextColor(blue)
         title.gravity = Gravity.CENTER
         root.addView(title)
 
         val tagline = TextView(this)
         tagline.text = getString(R.string.tagline)
         tagline.textSize = 16f
-        tagline.setTextColor(Color.parseColor("#C9B98A"))
+        tagline.setTextColor(textColor)
         tagline.gravity = Gravity.CENTER
+
         val tagParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
         tagParams.topMargin = dp(12)
         tagParams.bottomMargin = dp(48)
-        tagline.layoutParams = tagParams
-        root.addView(tagline)
+        root.addView(tagline, tagParams)
 
         root.addView(makeButton(getString(R.string.send), true))
         root.addView(makeButton(getString(R.string.receive), false))
@@ -67,14 +73,16 @@ class MainActivity : AppCompatActivity() {
 
         val bg = GradientDrawable()
         bg.cornerRadius = dp(22).toFloat()
+
         if (filled) {
-            bg.setColor(gold)
-            b.setTextColor(darkBg)
+            bg.setColor(blue)
+            b.setTextColor(Color.WHITE)
         } else {
-            bg.setColor(cardBg)
-            bg.setStroke(dp(2), gold)
-            b.setTextColor(gold)
+            bg.setColor(buttonBg)
+            bg.setStroke(dp(2), blue)
+            b.setTextColor(blue)
         }
+
         b.background = bg
 
         val params = LinearLayout.LayoutParams(
@@ -85,8 +93,13 @@ class MainActivity : AppCompatActivity() {
         b.layoutParams = params
 
         b.setOnClickListener {
-            Toast.makeText(this, getString(R.string.coming_soon), Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                getString(R.string.coming_soon),
+                Toast.LENGTH_SHORT
+            ).show()
         }
+
         return b
     }
 }
