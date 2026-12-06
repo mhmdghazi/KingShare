@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">King Share</string>
+    <string name="tagline">Share files fast, no internet needed</string>
+    <string name="send">Send</string>
+    <string name="receive">Receive</string>
+    <string name="coming_soon">Coming soon</string>
+</resources>
