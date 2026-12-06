@@ -1,8 +1,19 @@
+
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">King Share</string>
-    <string name="tagline">شارك ملفاتك بسرعة، بدون إنترنت</string>
+    <string name="tagline">شارك الملفات بسرعة، دون إنترنت</string>
     <string name="send">إرسال</string>
     <string name="receive">استقبال</string>
+    <string name="received_files">الملفات المستلمة</string>
+    <string name="profile">الملف الشخصي</string>
     <string name="coming_soon">قريباً</string>
+    <string name="picker_title">اختر الملفات</string>
+    <string name="tab_photos">الصور</string>
+    <string name="tab_videos">الفيديوهات</string>
+    <string name="tab_music">الموسيقى</string>
+    <string name="send_selected">إرسال (%1$d)</string>
+    <string name="permission_needed">الإذن مطلوب</string>
+    <string name="grant_permissions">السماح بالوصول</string>
+    <string name="no_files">لم يتم العثور على ملفات</string>
 </resources>
