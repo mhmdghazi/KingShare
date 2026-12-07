@@ -9,7 +9,6 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -17,10 +16,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
@@ -38,26 +35,11 @@ class MainActivity : AppCompatActivity() {
     private val taglineColor = Color.parseColor("#4A5878")
     private val skyBottom = Color.parseColor("#EEF3FD")
 
-    private val pickFiles = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == RESULT_OK) {
-            val list = result.data?.getStringArrayListExtra("uris") ?: arrayListOf()
-            if (list.isNotEmpty()) {
-                val i = Intent(this, SendActivity::class.java)
-                i.putStringArrayListExtra("uris", ArrayList(list))
-                startActivity(i)
-            }
-        }
-    }
-
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // إعدادات شريط الحالة (الطريقة القديمة المضمونة)
         window.statusBarColor = Color.WHITE
         window.navigationBarColor = skyBottom
         window.decorView.systemUiVisibility =
@@ -73,7 +55,6 @@ class MainActivity : AppCompatActivity() {
         val pattern = ImageView(this)
         pattern.setImageResource(R.drawable.bg_home_pattern)
         pattern.scaleType = ImageView.ScaleType.CENTER_CROP
-        pattern.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         root.addView(
             pattern,
             FrameLayout.LayoutParams(
@@ -82,27 +63,12 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // إضافة ScrollView لمنع اختفاء الأزرار في الشاشات الصغيرة
-        val scroll = ScrollView(this)
-        scroll.isFillViewport = true
-        scroll.overScrollMode = View.OVER_SCROLL_NEVER
-        scroll.isVerticalScrollBarEnabled = false
-
         val column = LinearLayout(this)
         column.orientation = LinearLayout.VERTICAL
         column.gravity = Gravity.CENTER_HORIZONTAL
         column.setPadding(dp(24), dp(80), dp(24), dp(24))
-        
-        scroll.addView(
-            column,
-            ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        )
-        
         root.addView(
-            scroll,
+            column,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -131,16 +97,20 @@ class MainActivity : AppCompatActivity() {
         tagParams.bottomMargin = dp(32)
         column.addView(tagline, tagParams)
 
-        column.addView(makeMainButton(getString(R.string.send), navyDark, navyLight) {
-            pickFiles.launch(Intent(this, FilePickerActivity::class.java))
-        })
-        column.addView(makeMainButton(getString(R.string.receive), purpleDark, purpleLight) {
-            startActivity(Intent(this, ReceiveActivity::class.java))
-        })
+        column.addView(
+            makeMainButton(getString(R.string.send), navyDark, navyLight) {
+                startActivity(Intent(this, SendActivity::class.java))
+            }
+        )
+        column.addView(
+            makeMainButton(getString(R.string.receive), purpleDark, purpleLight) {
+                startActivity(Intent(this, ReceiveActivity::class.java))
+            }
+        )
         column.addView(makeReceivedFilesButton())
 
         val profileParams = FrameLayout.LayoutParams(
-            dp(48), dp(48), Gravity.TOP or Gravity.END
+            dp(46), dp(46), Gravity.TOP or Gravity.END
         )
         profileParams.topMargin = dp(16)
         profileParams.marginEnd = dp(18)
@@ -257,10 +227,8 @@ private class PersonIconView(context: Context, private val tint: Int) : View(con
         paint.style = Paint.Style.FILL
         val w = width.toFloat()
         val h = height.toFloat()
-        
-        // إصلاح الأيقونة حتى لا تخرج عن حدودها
-        canvas.drawCircle(w / 2f, h * 0.32f, w * 0.20f, paint)
-        val body = RectF(w * 0.18f, h * 0.58f, w * 0.82f, h * 0.92f)
+        canvas.drawCircle(w / 2f, h * 0.34f, w * 0.20f, paint)
+        val body = RectF(w * 0.18f, h * 0.60f, w * 0.82f, h * 1.10f)
         canvas.drawRoundRect(body, w * 0.30f, w * 0.30f, paint)
     }
 }
