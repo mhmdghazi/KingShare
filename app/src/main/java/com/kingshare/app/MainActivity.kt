@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -48,6 +49,17 @@ class MainActivity : AppCompatActivity() {
         root.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Color.WHITE, skyBottom)
+        )
+
+        val pattern = ImageView(this)
+        pattern.setImageResource(R.drawable.bg_home_pattern)
+        pattern.scaleType = ImageView.ScaleType.CENTER_CROP
+        root.addView(
+            pattern,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
         )
 
         val column = LinearLayout(this)
