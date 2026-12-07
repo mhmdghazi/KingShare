@@ -1,112 +1,65 @@
 package com.kingshare.app
 
-import android.Manifest
-import android.animation.ValueAnimator
+import android.app.Activity
 import android.content.Context
-import android.content.pm.PackageManager
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
-import android.os.Build
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.View
-import android.view.animation.LinearInterpolator
-import androidx.core.content.ContextCompat
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
 
-object NearbyHelper {
-    const val SERVICE_ID = "com.kingshare.app"
+object Ui {
 
-    fun permissions(): Array<String> {
-        val list = ArrayList<String>()
-        if (Build.VERSION.SDK_INT >= 31) {
-            list.add(Manifest.permission.BLUETOOTH_SCAN)
-            list.add(Manifest.permission.BLUETOOTH_ADVERTISE)
-            list.add(Manifest.permission.BLUETOOTH_CONNECT)
-        }
-        if (Build.VERSION.SDK_INT >= 33) {
-            list.add(Manifest.permission.NEARBY_WIFI_DEVICES)
-        }
-        if (Build.VERSION.SDK_INT <= 32) {
-            list.add(Manifest.permission.ACCESS_FINE_LOCATION)
-            list.add(Manifest.permission.ACCESS_COARSE_LOCATION)
-        }
-        return list.toTypedArray()
-    }
+    val navyDark: Int = Color.parseColor("#0F2A66")
+    val navyLight: Int = Color.parseColor("#2F63D6")
 
-    fun hasAll(context: Context): Boolean {
-        fun ok(p: String) =
-            ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
-        return permissions().all { p ->
-            if (p == Manifest.permission.ACCESS_FINE_LOCATION) {
-                ok(p) || ok(Manifest.permission.ACCESS_COARSE_LOCATION)
-            } else if (p == Manifest.permission.ACCESS_COARSE_LOCATION) {
-                true
-            } else {
-                ok(p)
-            }
-        }
-    }
-}
+    fun dp(context: Context, v: Int): Int =
+        (v * context.resources.displayMetrics.density).toInt()
 
-class RadarView(context: Context, private val iconColor: Int) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var progress = 0f
+    fun placeholderScreen(activity: Activity, titleText: String, messageText: String): View {
+        activity.window.statusBarColor = navyDark
+        activity.window.navigationBarColor = Color.WHITE
 
-    private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 3000
-        repeatCount = ValueAnimator.INFINITE
-        interpolator = LinearInterpolator()
-        addUpdateListener {
-            progress = it.animatedValue as Float
-            invalidate()
-        }
-    }
+        val root = LinearLayout(activity)
+        root.orientation = LinearLayout.VERTICAL
+        root.setBackgroundColor(Color.WHITE)
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        animator.start()
-    }
-
-    override fun onDetachedFromWindow() {
-        animator.cancel()
-        super.onDetachedFromWindow()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val cx = width / 2f
-        val cy = height / 2f
-        val maxR = minOf(width, height) / 2f
-        val minR = maxR * 0.22f
-
-        for (i in 0 until 3) {
-            val p = (progress + i / 3f) % 1f
-            val r = minR + (maxR - minR) * p
-
-            paint.style = Paint.Style.FILL
-            paint.color = Color.WHITE
-            paint.alpha = ((1f - p) * 55).toInt()
-            canvas.drawCircle(cx, cy, r, paint)
-
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 3f
-            paint.color = Color.WHITE
-            paint.alpha = ((1f - p) * 150).toInt()
-            canvas.drawCircle(cx, cy, r, paint)
-        }
-
-        paint.style = Paint.Style.FILL
-        paint.color = Color.WHITE
-        paint.alpha = 255
-        canvas.drawCircle(cx, cy, minR, paint)
-
-        paint.color = iconColor
-        paint.alpha = 255
-        canvas.drawCircle(cx, cy - minR * 0.22f, minR * 0.28f, paint)
-        val body = RectF(
-            cx - minR * 0.48f, cy + minR * 0.14f,
-            cx + minR * 0.48f, cy + minR * 0.62f
+        val header = TextView(activity)
+        header.text = titleText
+        header.textSize = 20f
+        header.typeface = Typeface.DEFAULT_BOLD
+        header.setTextColor(Color.WHITE)
+        header.gravity = Gravity.CENTER_VERTICAL
+        header.setPadding(dp(activity, 20), dp(activity, 20), dp(activity, 20), dp(activity, 20))
+        header.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(navyDark, navyLight)
         )
-        canvas.drawRoundRect(body, minR * 0.26f, minR * 0.26f, paint)
+        root.addView(
+            header,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val message = TextView(activity)
+        message.text = messageText
+        message.textSize = 18f
+        message.setTextColor(Color.parseColor("#4A5878"))
+        message.gravity = Gravity.CENTER
+        root.addView(
+            message,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        )
+
+        return root
     }
 }
