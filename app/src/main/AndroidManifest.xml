@@ -28,6 +28,10 @@
             android:name=".FilePickerActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".SendActivity"
+            android:exported="false" />
+
     </application>
 
 </manifest>
