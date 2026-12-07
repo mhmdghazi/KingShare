@@ -1,18 +1,1 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">King Share</string>
-    <string name="tagline">Share files fast, no internet needed</string>
-    <string name="send">Send</string>
-    <string name="receive">Receive</string>
-    <string name="received_files">Received files</string>
-    <string name="profile">Profile</string>
-    <string name="coming_soon">Coming soon</string>
-    <string name="picker_title">Select files</string>
-    <string name="tab_photos">Photos</string>
-    <string name="tab_videos">Videos</string>
-    <string name="tab_music">Music</string>
-    <string name="send_selected">Send (%1$d)</string>
-    <string name="permission_needed">Permission is needed to show your files</string>
-    <string name="grant_permission">Allow access</string>
-    <string name="no_files">No files found</string>
-</resources>
+
