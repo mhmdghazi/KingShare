@@ -1,34 +1,92 @@
 package com.kingshare.app
 
-import android.animation.ValueAnimator
-import android.content.Context
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
-import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.gms.nearby.Nearby
+import com.google.android.gms.nearby.connection.ConnectionInfo
+import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback
+import com.google.android.gms.nearby.connection.ConnectionResolution
+import com.google.android.gms.nearby.connection.ConnectionsClient
+import com.google.android.gms.nearby.connection.DiscoveredEndpointInfo
+import com.google.android.gms.nearby.connection.DiscoveryOptions
+import com.google.android.gms.nearby.connection.EndpointDiscoveryCallback
+import com.google.android.gms.nearby.connection.Payload
+import com.google.android.gms.nearby.connection.PayloadCallback
+import com.google.android.gms.nearby.connection.PayloadTransferUpdate
+import com.google.android.gms.nearby.connection.Strategy
 
 class SendActivity : AppCompatActivity() {
 
     private val navy = Color.parseColor("#0F2A66")
     private val navyLight = Color.parseColor("#2F63D6")
 
+    private lateinit var client: ConnectionsClient
+    private lateinit var status: TextView
+    private lateinit var devices: LinearLayout
+    private val found = LinkedHashMap<String, String>()
+
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private val permLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        if (NearbyHelper.hasAll(this)) {
+            startDiscovery()
+        } else {
+            status.text = "لم يتم منح الأذونات المطلوبة"
+        }
+    }
+
+    private val payloadCallback = object : PayloadCallback() {
+        override fun onPayloadReceived(endpointId: String, payload: Payload) {}
+        override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {}
+    }
+
+    private val lifecycle = object : ConnectionLifecycleCallback() {
+        override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
+            client.acceptConnection(endpointId, payloadCallback)
+        }
+
+        override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
+            if (result.status.isSuccess) {
+                status.text = "تم الاتصال بـ ${found[endpointId] ?: ""}"
+            } else {
+                status.text = "رفض المستلم أو فشل الاتصال"
+            }
+        }
+
+        override fun onDisconnected(endpointId: String) {
+            status.text = "انقطع الاتصال"
+        }
+    }
+
+    private val endpointCallback = object : EndpointDiscoveryCallback() {
+        override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
+            found[endpointId] = info.endpointName
+            refreshDevices()
+        }
+
+        override fun onEndpointLost(endpointId: String) {
+            found.remove(endpointId)
+            refreshDevices()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = navy
         window.navigationBarColor = navyLight
+        client = Nearby.getConnectionsClient(this)
 
         val count = intent.getStringArrayListExtra("uris")?.size ?: 0
 
@@ -38,7 +96,6 @@ class SendActivity : AppCompatActivity() {
             intArrayOf(navy, navyLight)
         )
 
-        // الرادار في المنتصف
         root.addView(
             RadarView(this, navy),
             FrameLayout.LayoutParams(
@@ -47,7 +104,6 @@ class SendActivity : AppCompatActivity() {
             )
         )
 
-        // الشريط العلوي
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
         bar.gravity = Gravity.CENTER_VERTICAL
@@ -88,19 +144,33 @@ class SendActivity : AppCompatActivity() {
             )
         )
 
-        // الجزء السفلي
         val bottom = LinearLayout(this)
         bottom.orientation = LinearLayout.VERTICAL
         bottom.gravity = Gravity.CENTER_HORIZONTAL
         bottom.setPadding(dp(24), 0, dp(24), dp(28))
 
-        val status = TextView(this)
+        devices = LinearLayout(this)
+        devices.orientation = LinearLayout.VERTICAL
+        bottom.addView(
+            devices,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        status = TextView(this)
         status.text = "جارٍ البحث عن أجهزة قريبة..."
         status.textSize = 18f
         status.typeface = Typeface.DEFAULT_BOLD
         status.setTextColor(Color.WHITE)
         status.gravity = Gravity.CENTER
-        bottom.addView(status)
+        val sp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        sp.topMargin = dp(12)
+        bottom.addView(status, sp)
 
         val hint = TextView(this)
         hint.text = "اطلب من المستلم فتح التطبيق والضغط على «استقبال»"
@@ -142,67 +212,50 @@ class SendActivity : AppCompatActivity() {
         )
 
         setContentView(root)
-    }
-}
 
-private class RadarView(context: Context, private val navy: Int) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var progress = 0f
-
-    private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 3000
-        repeatCount = ValueAnimator.INFINITE
-        interpolator = LinearInterpolator()
-        addUpdateListener {
-            progress = it.animatedValue as Float
-            invalidate()
+        if (NearbyHelper.hasAll(this)) {
+            startDiscovery()
+        } else {
+            permLauncher.launch(NearbyHelper.permissions())
         }
     }
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        animator.start()
+    private fun startDiscovery() {
+        val opts = DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
+        client.startDiscovery(NearbyHelper.SERVICE_ID, endpointCallback, opts)
+            .addOnFailureListener { status.text = "تعذر البحث: ${it.message}" }
     }
 
-    override fun onDetachedFromWindow() {
-        animator.cancel()
-        super.onDetachedFromWindow()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val cx = width / 2f
-        val cy = height / 2f
-        val maxR = minOf(width, height) / 2f
-        val minR = maxR * 0.22f
-
-        for (i in 0 until 3) {
-            val p = (progress + i / 3f) % 1f
-            val r = minR + (maxR - minR) * p
-
-            paint.style = Paint.Style.FILL
-            paint.color = Color.WHITE
-            paint.alpha = ((1f - p) * 55).toInt()
-            canvas.drawCircle(cx, cy, r, paint)
-
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 3f
-            paint.color = Color.WHITE
-            paint.alpha = ((1f - p) * 150).toInt()
-            canvas.drawCircle(cx, cy, r, paint)
+    private fun refreshDevices() {
+        devices.removeAllViews()
+        for ((id, name) in found) {
+            val b = TextView(this)
+            b.text = name
+            b.textSize = 18f
+            b.typeface = Typeface.DEFAULT_BOLD
+            b.setTextColor(navy)
+            b.gravity = Gravity.CENTER
+            val bg = GradientDrawable()
+            bg.cornerRadius = dp(18).toFloat()
+            bg.setColor(Color.WHITE)
+            b.background = bg
+            b.setOnClickListener {
+                status.text = "بانتظار موافقة المستلم..."
+                client.requestConnection(Build.MODEL, id, lifecycle)
+                    .addOnFailureListener { e -> status.text = "تعذر الاتصال: ${e.message}" }
+            }
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(56)
+            )
+            lp.topMargin = dp(8)
+            devices.addView(b, lp)
         }
+    }
 
-        // الدائرة المركزية
-        paint.style = Paint.Style.FILL
-        paint.color = Color.WHITE
-        paint.alpha = 255
-        canvas.drawCircle(cx, cy, minR, paint)
-
-        // أيقونة الشخص
-        paint.color = navy
-        paint.alpha = 255
-        canvas.drawCircle(cx, cy - minR * 0.22f, minR * 0.28f, paint)
-        val body = RectF(cx - minR * 0.48f, cy + minR * 0.14f, cx + minR * 0.48f, cy + minR * 0.62f)
-        canvas.drawRoundRect(body, minR * 0.26f, minR * 0.26f, paint)
+    override fun onDestroy() {
+        super.onDestroy()
+        client.stopDiscovery()
+        client.stopAllEndpoints()
     }
 }
