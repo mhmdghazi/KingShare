@@ -1,6 +1,7 @@
 package com.kingshare.app
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -39,14 +40,15 @@ class MainActivity : AppCompatActivity() {
     private val selectedUris = mutableListOf<Uri>()
 
     private val pickFiles = registerForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
-        if (uris.isNotEmpty()) {
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val list = result.data?.getStringArrayListExtra("uris") ?: arrayListOf()
             selectedUris.clear()
-            selectedUris.addAll(uris)
+            selectedUris.addAll(list.map { Uri.parse(it) })
             Toast.makeText(
                 this,
-                "تم اختيار ${uris.size} ملف",
+                "تم اختيار ${list.size} ملف",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -115,7 +117,7 @@ class MainActivity : AppCompatActivity() {
         column.addView(tagline, tagParams)
 
         column.addView(makeMainButton(getString(R.string.send), navyDark, navyLight) {
-            pickFiles.launch(arrayOf("*/*"))
+            pickFiles.launch(Intent(this, FilePickerActivity::class.java))
         })
         column.addView(makeMainButton(getString(R.string.receive), purpleDark, purpleLight) {
             comingSoon()
