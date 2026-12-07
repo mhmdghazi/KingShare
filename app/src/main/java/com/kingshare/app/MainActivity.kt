@@ -2,6 +2,7 @@ package com.kingshare.app
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -9,18 +10,22 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
 
 class MainActivity : AppCompatActivity() {
 
@@ -37,15 +42,21 @@ class MainActivity : AppCompatActivity() {
     private val taglineColor = Color.parseColor("#4A5878")
     private val skyBottom = Color.parseColor("#EEF3FD")
 
-    private val selectedUris = mutableListOf<Uri>()
+    // حاجز النقر المتكرر
+    private var lastTapMs = 0L
+
+    private fun guardTap(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastTapMs < 500L) return false
+        lastTapMs = now
+        return true
+    }
 
     private val pickFiles = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == RESULT_OK) {
             val list = result.data?.getStringArrayListExtra("uris") ?: arrayListOf()
-            selectedUris.clear()
-            selectedUris.addAll(list.map { Uri.parse(it) })
             if (list.isNotEmpty()) {
                 val i = Intent(this, SendActivity::class.java)
                 i.putStringArrayListExtra("uris", ArrayList(list))
@@ -56,14 +67,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         window.statusBarColor = Color.WHITE
         window.navigationBarColor = skyBottom
-        window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
-            View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
 
         val root = FrameLayout(this)
         root.background = GradientDrawable(
@@ -74,6 +87,7 @@ class MainActivity : AppCompatActivity() {
         val pattern = ImageView(this)
         pattern.setImageResource(R.drawable.bg_home_pattern)
         pattern.scaleType = ImageView.ScaleType.CENTER_CROP
+        pattern.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         root.addView(
             pattern,
             FrameLayout.LayoutParams(
@@ -82,12 +96,25 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
+        // ScrollView حول العمود حتى لا يُقتطع المحتوى على الشاشات الصغيرة
+        val scroll = ScrollView(this)
+        scroll.isFillViewport = true
+        scroll.overScrollMode = View.OVER_SCROLL_NEVER
+        scroll.isVerticalScrollBarEnabled = false
+
         val column = LinearLayout(this)
         column.orientation = LinearLayout.VERTICAL
         column.gravity = Gravity.CENTER_HORIZONTAL
         column.setPadding(dp(24), dp(80), dp(24), dp(24))
-        root.addView(
+        scroll.addView(
             column,
+            ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+        root.addView(
+            scroll,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -117,15 +144,19 @@ class MainActivity : AppCompatActivity() {
         column.addView(tagline, tagParams)
 
         column.addView(makeMainButton(getString(R.string.send), navyDark, navyLight) {
-            pickFiles.launch(Intent(this, FilePickerActivity::class.java))
+            if (guardTap()) {
+                pickFiles.launch(Intent(this, FilePickerActivity::class.java))
+            }
         })
         column.addView(makeMainButton(getString(R.string.receive), purpleDark, purpleLight) {
-            startActivity(Intent(this, ReceiveActivity::class.java))
+            if (guardTap()) {
+                startActivity(Intent(this, ReceiveActivity::class.java))
+            }
         })
         column.addView(makeReceivedFilesButton())
 
         val profileParams = FrameLayout.LayoutParams(
-            dp(46), dp(46), Gravity.TOP or Gravity.END
+            dp(48), dp(48), Gravity.TOP or Gravity.END
         )
         profileParams.topMargin = dp(16)
         profileParams.marginEnd = dp(18)
@@ -154,7 +185,17 @@ class MainActivity : AppCompatActivity() {
 
         val bg = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(c1, c2))
         bg.cornerRadius = dp(22).toFloat()
-        b.background = bg
+
+        // mask مطابق للشكل حتى لا يخرج الـ ripple عن الحواف المستديرة
+        val mask = GradientDrawable().apply {
+            cornerRadius = dp(22).toFloat()
+            setColor(Color.WHITE)
+        }
+        b.background = RippleDrawable(
+            ColorStateList.valueOf(Color.argb(64, 255, 255, 255)),
+            bg,
+            mask
+        )
 
         val params = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -179,7 +220,16 @@ class MainActivity : AppCompatActivity() {
         )
         bg.cornerRadius = dp(18).toFloat()
         bg.setStroke(dp(1), silverBorder)
-        row.background = bg
+
+        val mask = GradientDrawable().apply {
+            cornerRadius = dp(18).toFloat()
+            setColor(Color.WHITE)
+        }
+        row.background = RippleDrawable(
+            ColorStateList.valueOf(Color.argb(40, 0, 0, 0)),
+            bg,
+            mask
+        )
 
         row.addView(FileIconView(this, silverIcon), LinearLayout.LayoutParams(dp(26), dp(26)))
 
@@ -208,7 +258,9 @@ class MainActivity : AppCompatActivity() {
         params.topMargin = dp(16)
         row.layoutParams = params
 
-        row.setOnClickListener { comingSoon() }
+        row.setOnClickListener {
+            if (guardTap()) comingSoon()
+        }
         return row
     }
 
@@ -220,7 +272,16 @@ class MainActivity : AppCompatActivity() {
         )
         bg.shape = GradientDrawable.OVAL
         bg.setStroke(dp(1), silverBorder)
-        circle.background = bg
+
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.WHITE)
+        }
+        circle.background = RippleDrawable(
+            ColorStateList.valueOf(Color.argb(40, 0, 0, 0)),
+            bg,
+            mask
+        )
         circle.contentDescription = getString(R.string.profile)
 
         circle.addView(
@@ -228,7 +289,9 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
         )
 
-        circle.setOnClickListener { comingSoon() }
+        circle.setOnClickListener {
+            if (guardTap()) comingSoon()
+        }
         return circle
     }
 }
@@ -242,8 +305,12 @@ private class PersonIconView(context: Context, private val tint: Int) : View(con
         paint.style = Paint.Style.FILL
         val w = width.toFloat()
         val h = height.toFloat()
-        canvas.drawCircle(w / 2f, h * 0.34f, w * 0.20f, paint)
-        val body = RectF(w * 0.18f, h * 0.60f, w * 0.82f, h * 1.10f)
+
+        // الرأس
+        canvas.drawCircle(w / 2f, h * 0.32f, w * 0.20f, paint)
+
+        // الجسم — ينتهي داخل الحدود (كان 1.10f سابقاً خارج الـ View)
+        val body = RectF(w * 0.18f, h * 0.58f, w * 0.82f, h * 0.92f)
         canvas.drawRoundRect(body, w * 0.30f, w * 0.30f, paint)
     }
 }
