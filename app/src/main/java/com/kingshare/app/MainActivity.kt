@@ -120,7 +120,7 @@ class MainActivity : AppCompatActivity() {
             pickFiles.launch(Intent(this, FilePickerActivity::class.java))
         })
         column.addView(makeMainButton(getString(R.string.receive), purpleDark, purpleLight) {
-            comingSoon()
+            startActivity(Intent(this, ReceiveActivity::class.java))
         })
         column.addView(makeReceivedFilesButton())
 
