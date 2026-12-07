@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -17,6 +18,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
@@ -33,6 +35,22 @@ class MainActivity : AppCompatActivity() {
     private val silverIcon = Color.parseColor("#4F5866")
     private val taglineColor = Color.parseColor("#4A5878")
     private val skyBottom = Color.parseColor("#EEF3FD")
+
+    private val selectedUris = mutableListOf<Uri>()
+
+    private val pickFiles = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            selectedUris.clear()
+            selectedUris.addAll(uris)
+            Toast.makeText(
+                this,
+                "تم اختيار ${uris.size} ملف",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -96,8 +114,12 @@ class MainActivity : AppCompatActivity() {
         tagParams.bottomMargin = dp(32)
         column.addView(tagline, tagParams)
 
-        column.addView(makeMainButton(getString(R.string.send), navyDark, navyLight))
-        column.addView(makeMainButton(getString(R.string.receive), purpleDark, purpleLight))
+        column.addView(makeMainButton(getString(R.string.send), navyDark, navyLight) {
+            pickFiles.launch(arrayOf("*/*"))
+        })
+        column.addView(makeMainButton(getString(R.string.receive), purpleDark, purpleLight) {
+            comingSoon()
+        })
         column.addView(makeReceivedFilesButton())
 
         val profileParams = FrameLayout.LayoutParams(
@@ -114,7 +136,12 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, getString(R.string.coming_soon), Toast.LENGTH_SHORT).show()
     }
 
-    private fun makeMainButton(label: String, c1: Int, c2: Int): TextView {
+    private fun makeMainButton(
+        label: String,
+        c1: Int,
+        c2: Int,
+        onClick: () -> Unit
+    ): TextView {
         val b = TextView(this)
         b.text = label
         b.textSize = 20f
@@ -134,7 +161,7 @@ class MainActivity : AppCompatActivity() {
         params.topMargin = dp(16)
         b.layoutParams = params
 
-        b.setOnClickListener { comingSoon() }
+        b.setOnClickListener { onClick() }
         return b
     }
 
