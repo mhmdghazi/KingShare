@@ -46,11 +46,11 @@ class MainActivity : AppCompatActivity() {
             val list = result.data?.getStringArrayListExtra("uris") ?: arrayListOf()
             selectedUris.clear()
             selectedUris.addAll(list.map { Uri.parse(it) })
-            Toast.makeText(
-                this,
-                "تم اختيار ${list.size} ملف",
-                Toast.LENGTH_SHORT
-            ).show()
+            if (list.isNotEmpty()) {
+                val i = Intent(this, SendActivity::class.java)
+                i.putStringArrayListExtra("uris", ArrayList(list))
+                startActivity(i)
+            }
         }
     }
 
