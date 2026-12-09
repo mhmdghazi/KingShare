@@ -5,8 +5,12 @@ import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -15,6 +19,10 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.BaseColumns
 import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.text.TextUtils
+import android.text.format.Formatter
 import android.util.LruCache
 import android.util.Size
 import android.view.Gravity
@@ -30,344 +38,533 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import java.io.File
 import java.util.concurrent.Executors
+
+internal enum class PickerTab { PHOTOS, VIDEOS, AUDIO, APPS, FILES }
+
+internal class PickerItem(
+    val key: String,
+    val uri: Uri,
+    val name: String,
+    val size: Long,
+    val pkg: String = "",
+    val id: Long = 0L
+)
 
 class FilePickerActivity : AppCompatActivity() {
 
-    private val navy = Color.parseColor("#0F2A66")
+    private val navyDark = Color.parseColor("#0F2A66")
     private val navyLight = Color.parseColor("#2F63D6")
-    private val pageBg = Color.parseColor("#F6F8FC")
+    private val tileBg = Color.parseColor("#E8EEFB")
+    private val gridBg = Color.parseColor("#EEF3FD")
+    private val muted = Color.parseColor("#6B7488")
+    private val tabIdle = Color.parseColor("#C7D6F5")
+    private val match = ViewGroup.LayoutParams.MATCH_PARENT
+    private val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
 
-    private class Item(val uri: Uri, val name: String, val kind: Int)
+    private var tab = PickerTab.PHOTOS
+    private var items: List<PickerItem> = emptyList()
+    private val selected = LinkedHashSet<String>()
+    private val addedFiles = ArrayList<PickerItem>()
+    private var askedOnce = false
+    private var openedSettings = false
+    private var tileSize = 0
 
-    private val selected = LinkedHashSet<Uri>()
-    private var items: List<Item> = emptyList()
-    private var currentKind = 0
-    private val io = Executors.newFixedThreadPool(3)
     private val ui = Handler(Looper.getMainLooper())
-    private val cache = LruCache<String, Bitmap>(150)
-    private val tabViews = mutableListOf<TextView>()
+    private val pool = Executors.newFixedThreadPool(3)
+    private val cache = object : LruCache<String, Bitmap>(
+        (Runtime.getRuntime().maxMemory() / 1024 / 8).toInt()
+    ) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+    }
 
     private lateinit var grid: GridView
-    private lateinit var adapter: ItemAdapter
-    private lateinit var countText: TextView
+    private lateinit var addBar: TextView
+    private lateinit var emptyBox: LinearLayout
     private lateinit var emptyText: TextView
-    private lateinit var confirm: TextView
-    private var cell = 0
-
-    private val permLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        if (hasAnyPermission()) {
-            selectTab(0)
-        } else {
-            emptyText.text = "لم يتم منح إذن الوصول إلى الملفات"
-            emptyText.visibility = View.VISIBLE
-        }
-    }
+    private lateinit var emptyButton: TextView
+    private lateinit var sendButton: TextView
+    private val tabLabels = ArrayList<TextView>()
+    private val tabLines = ArrayList<View>()
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun neededPermissions(): Array<String> =
-        if (Build.VERSION.SDK_INT >= 33) arrayOf(
-            Manifest.permission.READ_MEDIA_IMAGES,
-            Manifest.permission.READ_MEDIA_VIDEO,
-            Manifest.permission.READ_MEDIA_AUDIO
-        ) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    private val permLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { showTab() }
 
-    private fun hasAnyPermission(): Boolean = neededPermissions().any {
-        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+    private val openDocLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        for (u in uris) addDocument(u)
+        if (tab == PickerTab.FILES) showTab()
+        updateSend()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = navy
-        cell = resources.displayMetrics.widthPixels / 3
+
+        window.statusBarColor = navyDark
+        window.navigationBarColor = Color.WHITE
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+
+        tileSize = (resources.displayMetrics.widthPixels - dp(3) * 4) / 3
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(pageBg)
+        root.setBackgroundColor(Color.WHITE)
 
-        // الشريط الأزرق
-        val bar = LinearLayout(this)
-        bar.orientation = LinearLayout.HORIZONTAL
-        bar.gravity = Gravity.CENTER_VERTICAL
-        bar.setPadding(dp(8), dp(12), dp(20), dp(12))
-        bar.background = GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(navy, navyLight)
-        )
+        root.addView(buildHeader(), LinearLayout.LayoutParams(match, wrap))
 
-        val close = TextView(this)
-        close.text = "\u2715"
-        close.textSize = 22f
-        close.setTextColor(Color.WHITE)
-        close.setPadding(dp(14), dp(6), dp(14), dp(6))
-        close.setOnClickListener { finish() }
-        bar.addView(close)
+        val content = LinearLayout(this)
+        content.orientation = LinearLayout.VERTICAL
 
-        val title = TextView(this)
-        title.text = "اختر الملفات"
-        title.textSize = 20f
-        title.typeface = Typeface.DEFAULT_BOLD
-        title.setTextColor(Color.WHITE)
-        bar.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addBar = buildAddBar()
+        val addLp = LinearLayout.LayoutParams(match, dp(52))
+        addLp.setMargins(dp(16), dp(10), dp(16), dp(10))
+        content.addView(addBar, addLp)
 
-        countText = TextView(this)
-        countText.text = "0"
-        countText.textSize = 18f
-        countText.typeface = Typeface.DEFAULT_BOLD
-        countText.setTextColor(Color.WHITE)
-        bar.addView(countText)
-
-        root.addView(bar, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
-
-        // التبويبات
-        val tabs = LinearLayout(this)
-        tabs.orientation = LinearLayout.HORIZONTAL
-        listOf("الصور", "الفيديو", "الموسيقى").forEachIndexed { i, name ->
-            val t = TextView(this)
-            t.text = name
-            t.textSize = 16f
-            t.gravity = Gravity.CENTER
-            t.setPadding(0, dp(14), 0, dp(14))
-            t.setOnClickListener { selectTab(i) }
-            tabViews.add(t)
-            tabs.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        root.addView(tabs, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
-
-        // الشبكة
         val frame = FrameLayout(this)
+
         grid = GridView(this)
-        grid.numColumns = 3
-        grid.horizontalSpacing = 0
-        grid.verticalSpacing = 0
-        adapter = ItemAdapter()
-        grid.adapter = adapter
-        grid.setOnItemClickListener { _, _, pos, _ ->
-            val u = items[pos].uri
-            if (!selected.add(u)) selected.remove(u)
-            adapter.notifyDataSetChanged()
-            updateCount()
+        grid.setBackgroundColor(gridBg)
+        grid.selector = ColorDrawable(Color.TRANSPARENT)
+        grid.clipToPadding = false
+        grid.setOnItemClickListener { _, _, position, _ ->
+            if (position in items.indices) toggle(items[position])
         }
-        frame.addView(grid, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-        ))
+        frame.addView(grid, FrameLayout.LayoutParams(match, match))
 
-        emptyText = TextView(this)
-        emptyText.text = "لا توجد ملفات هنا"
-        emptyText.textSize = 16f
-        emptyText.setTextColor(Color.parseColor("#7A8499"))
-        emptyText.visibility = View.GONE
-        frame.addView(emptyText, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
-        ))
-        root.addView(frame, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
+        emptyBox = buildEmpty()
+        frame.addView(emptyBox, FrameLayout.LayoutParams(match, match))
 
-        // زر التأكيد
-        confirm = TextView(this)
-        confirm.textSize = 18f
-        confirm.typeface = Typeface.DEFAULT_BOLD
-        confirm.setTextColor(Color.WHITE)
-        confirm.gravity = Gravity.CENTER
-        val cbg = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR, intArrayOf(navy, navyLight)
-        )
-        cbg.cornerRadius = dp(18).toFloat()
-        confirm.background = cbg
-        confirm.setOnClickListener { finishWithResult() }
-        val cp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56))
-        cp.setMargins(dp(16), dp(10), dp(16), dp(16))
-        root.addView(confirm, cp)
+        content.addView(frame, LinearLayout.LayoutParams(match, 0, 1f))
+        root.addView(content, LinearLayout.LayoutParams(match, 0, 1f))
+        root.addView(buildBottomBar(), LinearLayout.LayoutParams(match, wrap))
 
         setContentView(root)
-        styleTabs()
-        updateCount()
+        updateSend()
+        showTab()
 
-        if (hasAnyPermission()) selectTab(0) else permLauncher.launch(neededPermissions())
-    }
-
-    private fun styleTabs() {
-        tabViews.forEachIndexed { i, t ->
-            val on = i == currentKind
-            t.setTextColor(if (on) navy else Color.parseColor("#7A8499"))
-            t.typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            t.setBackgroundColor(if (on) Color.parseColor("#E3ECFB") else Color.WHITE)
+        if (!granted(tab)) {
+            askedOnce = true
+            permLauncher.launch(permissionsToRequest())
         }
     }
 
-    private fun selectTab(i: Int) {
-        currentKind = i
-        styleTabs()
-        loadItems()
-    }
-
-    private fun updateCount() {
-        val n = selected.size
-        countText.text = n.toString()
-        confirm.text = if (n > 0) "تأكيد ($n)" else "تأكيد"
-        confirm.alpha = if (n > 0) 1f else 0.5f
-        confirm.isEnabled = n > 0
-    }
-
-    private fun finishWithResult() {
-        val data = Intent()
-        data.putStringArrayListExtra("uris", ArrayList(selected.map { it.toString() }))
-        setResult(RESULT_OK, data)
-        finish()
-    }
-
-    private fun loadItems() {
-        val kind = currentKind
-        emptyText.text = "لا توجد ملفات هنا"
-        emptyText.visibility = View.GONE
-        io.execute {
-            val list = query(kind)
-            ui.post {
-                if (kind != currentKind) return@post
-                items = list
-                adapter.notifyDataSetChanged()
-                grid.setSelection(0)
-                emptyText.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
-            }
-        }
-    }
-
-    private fun query(kind: Int): List<Item> {
-        val collection = when (kind) {
-            0 -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-            1 -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            else -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        }
-        val out = ArrayList<Item>()
-        try {
-            val proj = arrayOf(BaseColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME)
-            contentResolver.query(
-                collection, proj, null, null,
-                MediaStore.MediaColumns.DATE_ADDED + " DESC"
-            )?.use { c ->
-                val iId = c.getColumnIndexOrThrow(BaseColumns._ID)
-                val iName = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
-                while (c.moveToNext() && out.size < 2000) {
-                    out.add(
-                        Item(
-                            ContentUris.withAppendedId(collection, c.getLong(iId)),
-                            c.getString(iName) ?: "",
-                            kind
-                        )
-                    )
-                }
-            }
-        } catch (e: Exception) {
-            // لا إذن أو خطأ في القراءة: تظهر قائمة فارغة
-        }
-        return out
-    }
-
-    private fun loadThumb(item: Item): Bitmap? = try {
-        if (Build.VERSION.SDK_INT >= 29) {
-            contentResolver.loadThumbnail(item.uri, Size(300, 300), null)
-        } else {
-            val id = ContentUris.parseId(item.uri)
-            when (item.kind) {
-                0 -> MediaStore.Images.Thumbnails.getThumbnail(
-                    contentResolver, id, MediaStore.Images.Thumbnails.MINI_KIND, null
-                )
-                1 -> MediaStore.Video.Thumbnails.getThumbnail(
-                    contentResolver, id, MediaStore.Video.Thumbnails.MINI_KIND, null
-                )
-                else -> null
-            }
-        }
-    } catch (e: Exception) {
-        null
-    }
-
-    private fun makeCell(): FrameLayout {
-        val f = FrameLayout(this)
-        f.layoutParams = AbsListView.LayoutParams(cell, cell)
-        f.setPadding(dp(1), dp(1), dp(1), dp(1))
-        f.setBackgroundColor(Color.parseColor("#E3E8F1"))
-
-        val img = ImageView(this)
-        img.scaleType = ImageView.ScaleType.CENTER_CROP
-        f.addView(img, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-        ))
-
-        val name = TextView(this)
-        name.textSize = 10f
-        name.maxLines = 1
-        name.ellipsize = android.text.TextUtils.TruncateAt.END
-        name.setTextColor(Color.WHITE)
-        name.setBackgroundColor(Color.parseColor("#99000000"))
-        name.setPadding(dp(4), dp(3), dp(4), dp(3))
-        f.addView(name, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
-        ))
-
-        val check = TextView(this)
-        check.text = "\u2713"
-        check.textSize = 14f
-        check.typeface = Typeface.DEFAULT_BOLD
-        check.setTextColor(Color.WHITE)
-        check.gravity = Gravity.CENTER
-        val cbg = GradientDrawable()
-        cbg.shape = GradientDrawable.OVAL
-        cbg.setColor(navyLight)
-        cbg.setStroke(dp(2), Color.WHITE)
-        check.background = cbg
-        val cp = FrameLayout.LayoutParams(dp(26), dp(26), Gravity.TOP or Gravity.END)
-        cp.setMargins(dp(6), dp(6), dp(6), dp(6))
-        f.addView(check, cp)
-        return f
-    }
-
-    private inner class ItemAdapter : BaseAdapter() {
-        override fun getCount(): Int = items.size
-        override fun getItem(position: Int): Any = items[position]
-        override fun getItemId(position: Int): Long = position.toLong()
-
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val v = (convertView as? FrameLayout) ?: makeCell()
-            val item = items[position]
-            val img = v.getChildAt(0) as ImageView
-            val name = v.getChildAt(1) as TextView
-            val check = v.getChildAt(2) as TextView
-
-            name.text = item.name
-            val isSel = selected.contains(item.uri)
-            check.visibility = if (isSel) View.VISIBLE else View.GONE
-            img.alpha = if (isSel) 0.55f else 1f
-
-            val key = item.uri.toString()
-            img.tag = key
-            img.setImageBitmap(null)
-            val cached = cache.get(key)
-            if (cached != null) {
-                img.setImageBitmap(cached)
-            } else {
-                io.execute {
-                    val bmp = loadThumb(item)
-                    if (bmp != null) {
-                        cache.put(key, bmp)
-                        ui.post { if (img.tag == key) img.setImageBitmap(bmp) }
-                    }
-                }
-            }
-            return v
+    override fun onResume() {
+        super.onResume()
+        if (openedSettings) {
+            openedSettings = false
+            showTab()
         }
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        io.shutdown()
+        pool.shutdownNow()
     }
-}
+
+    private fun buildHeader(): LinearLayout {
+        val header = LinearLayout(this)
+        header.orientation = LinearLayout.VERTICAL
+        header.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(navyDark, navyLight)
+        )
+
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.CENTER_VERTICAL
+        top.setPadding(dp(8), dp(10), dp(20), dp(4))
+
+        val rtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val back = TextView(this)
+        back.text = if (rtl) "\u2192" else "\u2190"
+        back.textSize = 26f
+        back.setTextColor(Color.WHITE)
+        back.setPadding(dp(12), dp(4), dp(12), dp(4))
+        back.setOnClickListener { finish() }
+        top.addView(back)
+
+        val title = TextView(this)
+        title.text = getString(R.string.picker_title)
+        title.textSize = 20f
+        title.typeface = Typeface.DEFAULT_BOLD
+        title.setTextColor(Color.WHITE)
+        top.addView(title, LinearLayout.LayoutParams(0, wrap, 1f))
+
+        header.addView(top, LinearLayout.LayoutParams(match, wrap))
+        header.addView(buildTabs(), LinearLayout.LayoutParams(match, wrap))
+        return header
+    }
+
+    private fun buildTabs(): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        val names = intArrayOf(
+            R.string.tab_photos,
+            R.string.tab_videos,
+            R.string.tab_audio,
+            R.string.tab_apps,
+            R.string.tab_files
+        )
+        val tabs = PickerTab.values()
+        for (i in tabs.indices) {
+            val cell = LinearLayout(this)
+            cell.orientation = LinearLayout.VERTICAL
+
+            val label = TextView(this)
+            label.text = getString(names[i])
+            label.textSize = 14f
+            label.gravity = Gravity.CENTER
+            label.maxLines = 1
+            label.ellipsize = TextUtils.TruncateAt.END
+            label.setPadding(dp(2), dp(10), dp(2), dp(10))
+            cell.addView(label, LinearLayout.LayoutParams(match, wrap))
+
+            val line = View(this)
+            cell.addView(line, LinearLayout.LayoutParams(match, dp(3)))
+
+            cell.setOnClickListener {
+                tab = tabs[i]
+                showTab()
+                if (!granted(tab) && !askedOnce) {
+                    askedOnce = true
+                    permLauncher.launch(permissionsToRequest())
+                }
+            }
+            row.addView(cell, LinearLayout.LayoutParams(0, wrap, 1f))
+            tabLabels.add(label)
+            tabLines.add(line)
+        }
+        return row
+    }
+
+    private fun buildAddBar(): TextView {
+        val b = TextView(this)
+        b.text = getString(R.string.add_files)
+        b.textSize = 16f
+        b.typeface = Typeface.DEFAULT_BOLD
+        b.setTextColor(navyDark)
+        b.gravity = Gravity.CENTER
+        val bg = GradientDrawable()
+        bg.cornerRadius = dp(16).toFloat()
+        bg.setColor(Color.WHITE)
+        bg.setStroke(dp(2), navyLight)
+        b.background = bg
+        b.visibility = View.GONE
+        b.setOnClickListener { openDocLauncher.launch(arrayOf("*/*")) }
+        return b
+    }
+
+    private fun buildEmpty(): LinearLayout {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.gravity = Gravity.CENTER
+        box.setPadding(dp(32), dp(32), dp(32), dp(32))
+        box.setBackgroundColor(Color.WHITE)
+        box.visibility = View.GONE
+
+        emptyText = TextView(this)
+        emptyText.textSize = 17f
+        emptyText.gravity = Gravity.CENTER
+        emptyText.setTextColor(muted)
+        box.addView(emptyText, LinearLayout.LayoutParams(match, wrap))
+
+        emptyButton = TextView(this)
+        emptyButton.text = getString(R.string.grant_permission)
+        emptyButton.textSize = 17f
+        emptyButton.typeface = Typeface.DEFAULT_BOLD
+        emptyButton.setTextColor(Color.WHITE)
+        emptyButton.gravity = Gravity.CENTER
+        emptyButton.setPadding(dp(28), dp(14), dp(28), dp(14))
+        val bg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(navyDark, navyLight)
+        )
+        bg.cornerRadius = dp(16).toFloat()
+        emptyButton.background = bg
+        emptyButton.setOnClickListener {
+            if (askedOnce) {
+                openedSettings = true
+                startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", packageName, null)
+                    )
+                )
+            } else {
+                askedOnce = true
+                permLauncher.launch(permissionsToRequest())
+            }
+        }
+        val lp = LinearLayout.LayoutParams(wrap, wrap)
+        lp.topMargin = dp(18)
+        box.addView(emptyButton, lp)
+        return box
+    }
+
+    private fun buildBottomBar(): LinearLayout {
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.VERTICAL
+
+        val line = View(this)
+        line.setBackgroundColor(Color.parseColor("#E3EAF8"))
+        bar.addView(line, LinearLayout.LayoutParams(match, dp(1)))
+
+        val pad = LinearLayout(this)
+        pad.setPadding(dp(16), dp(12), dp(16), dp(12))
+        pad.setBackgroundColor(Color.WHITE)
+
+        sendButton = TextView(this)
+        sendButton.textSize = 18f
+        sendButton.typeface = Typeface.DEFAULT_BOLD
+        sendButton.setTextColor(Color.WHITE)
+        sendButton.gravity = Gravity.CENTER
+        val bg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(navyDark, navyLight)
+        )
+        bg.cornerRadius = dp(18).toFloat()
+        sendButton.background = bg
+        sendButton.setOnClickListener {
+            if (selected.isNotEmpty()) {
+                val intent = Intent(this, SendActivity::class.java)
+                intent.putStringArrayListExtra("uris", ArrayList(selected))
+                startActivity(intent)
+            }
+        }
+        pad.addView(sendButton, LinearLayout.LayoutParams(match, dp(56)))
+        bar.addView(pad, LinearLayout.LayoutParams(match, wrap))
+        return bar
+    }
+
+    private fun updateTabs() {
+        val tabs = PickerTab.values()
+        for (i in tabs.indices) {
+            val active = tabs[i] == tab
+            tabLabels[i].setTextColor(if (active) Color.WHITE else tabIdle)
+            tabLabels[i].typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            tabLines[i].setBackgroundColor(if (active) Color.WHITE else Color.TRANSPARENT)
+        }
+    }
+
+    private fun updateSend() {
+        sendButton.text = getString(R.string.send_selected, selected.size)
+        sendButton.alpha = if (selected.isEmpty()) 0.45f else 1f
+    }
+
+    private fun granted(t: PickerTab): Boolean {
+        if (t == PickerTab.APPS || t == PickerTab.FILES) return true
+        val p = if (Build.VERSION.SDK_INT >= 33) {
+            when (t) {
+                PickerTab.PHOTOS -> Manifest.permission.READ_MEDIA_IMAGES
+                PickerTab.VIDEOS -> Manifest.permission.READ_MEDIA_VIDEO
+                else -> Manifest.permission.READ_MEDIA_AUDIO
+            }
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun permissionsToRequest(): Array<String> {
+        return if (Build.VERSION.SDK_INT >= 33) {
+            arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_AUDIO
+            )
+        } else {
+            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    }
+
+    private fun showEmpty(message: String, showButton: Boolean) {
+        grid.visibility = View.GONE
+        emptyBox.visibility = View.VISIBLE
+        emptyText.text = message
+        emptyButton.visibility = if (showButton) View.VISIBLE else View.GONE
+    }
+
+    private fun showTab() {
+        updateTabs()
+        addBar.visibility = if (tab == PickerTab.FILES) View.VISIBLE else View.GONE
+        grid.adapter = null
+        items = emptyList()
+
+        if (!granted(tab)) {
+            showEmpty(getString(R.string.permission_needed), true)
+            return
+        }
+
+        val t = tab
+        if (t == PickerTab.FILES) {
+            items = ArrayList(addedFiles)
+            bindGrid()
+            return
+        }
+
+        pool.execute {
+            val list = if (t == PickerTab.APPS) queryApps() else queryMedia(t)
+            ui.post {
+                if (isFinishing || isDestroyed || t != tab) return@post
+                items = list
+                bindGrid()
+            }
+        }
+    }
+
+    private fun bindGrid() {
+        if (items.isEmpty()) {
+            showEmpty(getString(R.string.no_files), false)
+            return
+        }
+        emptyBox.visibility = View.GONE
+        grid.visibility = View.VISIBLE
+
+        if (tab == PickerTab.PHOTOS || tab == PickerTab.VIDEOS) {
+            val gap = dp(3)
+            grid.setPadding(gap, gap, gap, gap)
+            grid.numColumns = 3
+            grid.horizontalSpacing = gap
+            grid.verticalSpacing = gap
+        } else {
+            grid.setPadding(0, 0, 0, 0)
+            grid.numColumns = 1
+            grid.horizontalSpacing = 0
+            grid.verticalSpacing = dp(1)
+        }
+        grid.adapter = PickerAdapter(items, tab)
+    }
+
+    private fun toggle(item: PickerItem) {
+        if (!selected.remove(item.key)) selected.add(item.key)
+        (grid.adapter as? BaseAdapter)?.notifyDataSetChanged()
+        updateSend()
+    }
+
+    private fun addDocument(u: Uri) {
+        val key = u.toString()
+        if (addedFiles.any { it.key == key }) {
+            selected.add(key)
+            return
+        }
+        try {
+            contentResolver.takePersistableUriPermission(
+                u, Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (e: Exception) {
+        }
+        var name = u.lastPathSegment ?: "file"
+        var size = 0L
+        try {
+            contentResolver.query(
+                u,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null, null, null
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val s = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (n >= 0) name = c.getString(n) ?: name
+                    if (s >= 0 && !c.isNull(s)) size = c.getLong(s)
+                }
+            }
+        } catch (e: Exception) {
+        }
+        addedFiles.add(0, PickerItem(key, u, name, size))
+        selected.add(key)
+    }
+
+    private fun queryMedia(t: PickerTab): List<PickerItem> {
+        val collection: Uri = when (t) {
+            PickerTab.PHOTOS -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            PickerTab.VIDEOS -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            else -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        }
+        val projection = arrayOf(
+            BaseColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.SIZE
+        )
+        val sort = MediaStore.MediaColumns.DATE_ADDED + " DESC"
+        val out = ArrayList<PickerItem>()
+        try {
+            contentResolver.query(collection, projection, null, null, sort)?.use { c ->
+                val idCol = c.getColumnIndexOrThrow(BaseColumns._ID)
+                val nameCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                val sizeCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+                while (c.moveToNext()) {
+                    val id = c.getLong(idCol)
+                    val uri = ContentUris.withAppendedId(collection, id)
+                    out.add(
+                        PickerItem(
+                            uri.toString(),
+                            uri,
+                            c.getString(nameCol) ?: "",
+                            c.getLong(sizeCol),
+                            "",
+                            id
+                        )
+                    )
+                }
+            }
+        } catch (e: Exception) {
+        }
+        return out
+    }
+
+    private fun queryApps(): List<PickerItem> {
+        val pm = packageManager
+        val intent = Intent(Intent.ACTION_MAIN)
+        intent.addCategory(Intent.CATEGORY_LAUNCHER)
+        val out = ArrayList<PickerItem>()
+        val seen = HashSet<String>()
+        try {
+            for (ri in pm.queryIntentActivities(intent, 0)) {
+                val ai = ri.activityInfo.applicationInfo
+                val pkg = ai.packageName
+                if (pkg == packageName || !seen.add(pkg)) continue
+                val path = ai.sourceDir ?: continue
+                val f = File(path)
+                val uri = Uri.fromFile(f)
+                out.add(PickerItem(uri.toString(), uri, ri.loadLabel(pm).toString(), f.length(), pkg))
+            }
+        } catch (e: Exception) {
+        }
+        out.sortBy { it.name.lowercase() }
+        return out
+    }
+
+    @Suppress("DEPRECATION")
+    private fun loadThumb(t: PickerTab, item: PickerItem): Bitmap? {
+        return try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                contentResolver.loadThumbnail(item.uri, Size(256, 256), null)
+            } else if (t == PickerTab.PHOTOS) {
+                MediaStore.Images.Thumbnails.getThumbnail(
+                    contentResolver, item.id, MediaStore.Images.Thumbnails.MINI_KIND, null
+                )
+            } else {
+                MediaStore.Video.Thumbnails.getThumbnail(
+                    contentResolver, item.id, MediaStore.Video.Thumbnails.MINI_KIND, null
+                )
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun toBitmap(d: Drawable, px: Int): Bitmap {
+        if (d is BitmapDrawable && d.bitmap != null) return d.bitmap
+        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        d.setBounds(0, 0, px, px)
+        d.draw(c)
+        return bmp
+    }
+
+    private
