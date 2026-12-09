@@ -10,7 +10,10 @@
     <string name="picker_title">اختيار الملفات</string>
     <string name="tab_photos">صور</string>
     <string name="tab_videos">فيديو</string>
-    <string name="tab_music">موسيقى</string>
+    <string name="tab_audio">صوتيات</string>
+    <string name="tab_apps">تطبيقات</string>
+    <string name="tab_files">ملفات</string>
+    <string name="add_files">إضافة ملفات</string>
     <string name="send_selected">إرسال (%1$d)</string>
     <string name="permission_needed">نحتاج إذن الوصول لعرض ملفاتك</string>
     <string name="grant_permission">السماح بالوصول</string>
